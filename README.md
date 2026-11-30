@@ -1,5 +1,7 @@
 # PerfectDarkZeroRecomp
 
+> **PerfectDarkZero-NX development fork:** Nintendo Switch support is experimental; the actual game has not booted on Horizon yet. See [development history](DEVELOPMENT.md) and [developer handoff](HANDOFF.md) for verified gates and next steps. Upstream PC documentation is preserved below.
+
 <div align="center">
   <img src="assets/icon.png" alt="PerfectDarkZeroRecomp" width="480">
 </div>
