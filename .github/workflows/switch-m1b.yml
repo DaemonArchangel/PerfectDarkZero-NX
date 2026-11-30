@@ -1,0 +1,45 @@
+name: Switch M1b exception groundwork
+on:
+  push:
+    paths:
+      - 'switch/exception/**'
+      - '.github/workflows/switch-m1b.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  exception:
+    runs-on: ubuntu-latest
+    container: devkitpro/devkita64:latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: false
+          persist-credentials: false
+      - name: Prepare pinned reference SDK units
+        shell: bash
+        run: bash switch/exception/prepare-reference.sh out/m1b-sdk out/m1b-patches
+      - name: Build diagnostic NRO
+        shell: bash
+        run: |
+          set -euxo pipefail
+          cmake -S switch/exception -B out/m1b -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE=/opt/devkitpro/cmake/Switch.cmake \
+            -DCMAKE_BUILD_TYPE=Release -DREX_EXCEPTION_SOURCE="$PWD/out/m1b-sdk"
+          cmake --build out/m1b --verbose
+          test -s out/m1b/pdz_nx_exception.nro
+          cp out/m1b-sdk/LICENSE out/m1b/REXGLUE-LICENSE.txt
+          cp out/m1b-patches/LICENSES/BSD-3-Clause.txt out/m1b/PROJECT8-BSD.txt
+          cp out/m1b-patches/THIRD_PARTY_NOTICES.md out/m1b/PROJECT8-NOTICES.md
+          cd out/m1b
+          sha256sum pdz_nx_exception.nro > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pdz-nx-m1b-exception
+          path: |
+            out/m1b/pdz_nx_exception.nro
+            out/m1b/*LICENSE*.txt
+            out/m1b/PROJECT8-BSD.txt
+            out/m1b/PROJECT8-NOTICES.md
+            out/m1b/SHA256SUMS
+          if-no-files-found: error
