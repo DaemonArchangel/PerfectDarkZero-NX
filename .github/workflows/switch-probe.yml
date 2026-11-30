@@ -1,0 +1,61 @@
+name: Switch M0 feasibility
+on:
+  push:
+    paths:
+      - 'switch/**'
+      - '.github/workflows/switch-probe.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    container: devkitpro/devkita64:latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: false
+          persist-credentials: false
+      - name: Configure and build standalone NRO
+        shell: bash
+        run: |
+          set -euxo pipefail
+          cmake --version
+          /opt/devkitpro/devkitA64/bin/aarch64-none-elf-g++ --version
+          cmake -S switch/probe -B out/switch-probe -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE=/opt/devkitpro/cmake/Switch.cmake \
+            -DCMAKE_BUILD_TYPE=Release
+          cmake --build out/switch-probe --verbose
+          test -s out/switch-probe/pdz_nx_probe.nro
+          cd out/switch-probe
+          sha256sum pdz_nx_probe.nro > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pdz-nx-m0-probe
+          path: |
+            out/switch-probe/pdz_nx_probe.nro
+            out/switch-probe/SHA256SUMS
+          if-no-files-found: error
+  sdk-inventory:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: false
+          persist-credentials: false
+      - name: Compare pinned SDKs (no game files)
+        shell: bash
+        run: |
+          set -euxo pipefail
+          git init out/sdk-baseline
+          git -C out/sdk-baseline fetch --depth=1 https://github.com/nikolaygorb/rexglue-sdk.git 0e59f9332a59b0fcfb72446db8d56518c349c2fe
+          git -C out/sdk-baseline checkout --detach FETCH_HEAD
+          git init out/sdk-candidate
+          git -C out/sdk-candidate fetch --depth=1 https://github.com/nx-mod/rexglue-sdk-nx.git 678f3ff20ef4229b2653410da7e8328973b2f081
+          git -C out/sdk-candidate checkout --detach FETCH_HEAD
+          python3 switch/audit_sdk.py out/sdk-baseline out/sdk-candidate | tee out/sdk-inventory.md
+          cat out/sdk-inventory.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pdz-nx-sdk-inventory
+          path: out/sdk-inventory.md

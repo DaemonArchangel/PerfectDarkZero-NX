@@ -1,0 +1,53 @@
+# PerfectDarkZero-NX development log
+
+## 2026-11-29 — M0 feasibility
+
+Target: Nintendo Switch (Horizon OS / Atmosphere), primary hardware OLED; full application memory via title takeover. Stock clocks are mandatory for the eventual playable baseline. Initial goal: stable original 30 FPS; no promise of performance, no Linux prerequisite.
+
+### Frozen inputs
+
+- Game upstream: nikolaygorb/PerfectDarkZeroRecomp at b1982fb8821139f266c1cdf56016d7850b294336 (v2.2).
+- SDK gitlink: nikolaygorb/rexglue-sdk at 0e59f9332a59b0fcfb72446db8d56518c349c2fe; nominal v0.10.0.
+- PAL retail XEX: Title ID 4D5307D3, CRC 375EC9BB, module hash AA1EA03FEC9A549C, Media ID 750FF1D9 (upstream README). User supplies legally dumped assets locally. Never commit or upload proprietary game input or generated game translations to CI.
+- Desktop CMake and gitlink remain unchanged during M0.
+
+### SDK / renderer decision
+
+Do not blindly replace the submodule: PDZ expects rexgpu-native and rexgpu-xenos runtime-loaded plugins, title_scene APIs and native memory hooks. The pinned PC SDK has no Horizon platform selector in its top-level CMake, and requires Clang. The nx-mod switch candidate at 678f3ff20ef4229b2653410da7e8328973b2f081 supports Horizon/GCC and explicitly disables Vulkan in Switch builds; it is a useful runtime/deko3d reference, not a drop-in native Vulkan renderer.
+
+Project8 Switch at 3393f2615deb7e8ac11ce51d2cd0e9defded5669 carries a patch series against ReXGlue v0.10.0, adapted in part from StevensND/nfsmw-nx. It supplies Horizon memory, thread, exception, audio, input and VI adapters plus an NVK path. Its optimized native renderer is title-specific and must not be confused with PDZ's native SDK plugin. The known-issues document reports 30 FPS in much of Project8 at 768 MHz GPU, not stock clocks, and Bink cutscene issues. The public NVK probe reports successful triangle presentation but unsupported SharedMem reprotection and missing fragment interlock/stencil export. A runtime build/test and feature audit must precede renderer integration. NVK Switch modifications have GPL licensing implications; keep driver-linked experiments local pending license review.
+
+References:
+- https://github.com/R-drg/project8-sw/tree/3393f2615deb7e8ac11ce51d2cd0e9defded5669/patches/rexglue-sdk
+- https://github.com/R-drg/project8-sw/blob/3393f2615deb7e8ac11ce51d2cd0e9defded5669/docs/SWITCH_VULKAN_CAPABILITIES.md
+- https://github.com/R-drg/project8-sw/blob/3393f2615deb7e8ac11ce51d2cd0e9defded5669/docs/NFSMW_NX_REUSE_ANALYSIS.md
+- https://github.com/nx-mod/rexglue-sdk-nx/tree/678f3ff20ef4229b2653410da7e8328973b2f081
+
+Preferred investigation: preserve the PC SDK/codegen revision and port the Horizon platform layer to it. Evaluate static plugin registration and NVK capability gates before committing to Vulkan; deko3d remains an alternative. M0 uses GCC only as a baseline diagnostic; investigate Clang cross compilation with devkitA64 linking before assuming generated code compatibility.
+
+### M0: asset-free test
+
+GitHub Actions: Switch M0 feasibility. Two jobs build an independent libnx NRO and compare game-facing SDK header paths. No submodule recursion or retail content. The devkitPro image currently uses the latest tag; record toolchain versions and pin a tested digest after the first successful build.
+
+Local build (inside devkitpro/devkita64 container or equivalent Linux environment):
+```sh
+cmake -S switch/probe -B out/switch-probe -G Ninja \
+  -DCMAKE_TOOLCHAIN_FILE=/opt/devkitpro/cmake/Switch.cmake -DCMAKE_BUILD_TYPE=Release
+cmake --build out/switch-probe
+```
+
+Download pdz-nx-m0-probe from Actions. Copy pdz_nx_probe.nro to /switch/pdz_nx_probe/pdz_nx_probe.nro on SD. Launch through full application mode (not Album applet). Do not change clocks. Press + to exit. Return sdmc:/switch/pdz-nx-probe.log and report crash/exit behavior, handheld/docked, HOS and Atmosphere versions.
+
+The test exercises C++23 TLS/thread/atomic, NEON/endian, process memory info, SD logging, a 4.5 GiB virtual address reservation and five one-page aliases. Reprotection is reported separately; it is not assumed to work. No intentional fault. A pass is NOT proof of complete ReXGlue memory, GPU, or game functionality.
+
+### Gates and next work
+
+- [x] Fork and baseline inspection.
+- [ ] CI build and hardware M0 log.
+- [ ] M1: SDK header/API inventory, host codegen / target runtime split, static plugin registration, asset-free SDK runtime test.
+- [ ] M2: guest memory sparse mapping/reprotection/exception state, audio/input/VI, GPU capability and triangle tests.
+- [ ] M3: local XEX codegen and first game boot; log missing imports; test title menu.
+- [ ] M4: first mission, saves, audio, cinematics; maintain correctness.
+- [ ] M5: stock-clock profiling, 30 FPS target and memory budgets.
+
+Build status: unverified at authoring. No game build or hardware test has yet been performed.
