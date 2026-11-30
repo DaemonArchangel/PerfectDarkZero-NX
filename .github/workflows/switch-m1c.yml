@@ -1,0 +1,71 @@
+name: Switch M1c pinned SDK
+on:
+  push:
+    paths:
+      - 'switch/pinned/**'
+      - '.github/workflows/switch-m1c.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  pinned:
+    runs-on: ubuntu-latest
+    container: devkitpro/devkita64:latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: false
+          persist-credentials: false
+      - name: Install Clang
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends clang-19
+      - name: Prepare actual PDZ SDK baseline
+        shell: bash
+        run: bash switch/exception/prepare-reference.sh out/m1c-sdk out/m1c-patches pdz
+      - name: Build pinned SDK diagnostic
+        shell: bash
+        run: |
+          set -euxo pipefail
+          cmake -S switch/pinned -B out/m1c -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE="$PWD/switch/cmake/clang.cmake" \
+            -DCMAKE_BUILD_TYPE=Release -DREX_EXCEPTION_SOURCE="$PWD/out/m1c-sdk"
+          cmake --build out/m1c --verbose
+          test -s out/m1c/pdz_nx_pinned.nro
+          cp out/m1c-sdk/LICENSE out/m1c/REXGLUE-LICENSE.txt
+          cp out/m1c-patches/LICENSES/BSD-3-Clause.txt out/m1c/PROJECT8-BSD.txt
+          cp out/m1c-patches/THIRD_PARTY_NOTICES.md out/m1c/PROJECT8-NOTICES.md
+          cd out/m1c
+          sha256sum pdz_nx_pinned.nro > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pdz-nx-m1c-pinned
+          path: |
+            out/m1c/pdz_nx_pinned.nro
+            out/m1c/REXGLUE-LICENSE.txt
+            out/m1c/PROJECT8-BSD.txt
+            out/m1c/PROJECT8-NOTICES.md
+            out/m1c/SHA256SUMS
+          if-no-files-found: error
+  overlay-audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Inventory remaining Horizon changes
+        shell: bash
+        run: |
+          set -euxo pipefail
+          git init out/audit-sdk
+          git -C out/audit-sdk fetch --depth=1 https://github.com/nikolaygorb/rexglue-sdk.git 0e59f9332a59b0fcfb72446db8d56518c349c2fe
+          git -C out/audit-sdk checkout --detach FETCH_HEAD
+          git init out/audit-patches
+          git -C out/audit-patches fetch --depth=1 https://github.com/R-drg/project8-sw.git 3393f2615deb7e8ac11ce51d2cd0e9defded5669
+          git -C out/audit-patches checkout --detach FETCH_HEAD
+          python3 switch/pinned/audit_overlay.py out/audit-sdk out/audit-patches | tee out/overlay-audit.md
+          cat out/overlay-audit.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pdz-nx-m1c-overlay-audit
+          path: out/overlay-audit.md
