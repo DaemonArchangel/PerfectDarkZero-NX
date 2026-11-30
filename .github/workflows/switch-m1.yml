@@ -1,0 +1,72 @@
+name: Switch M1 runtime groundwork
+on:
+  push:
+    paths:
+      - 'switch/memory/**'
+      - 'switch/cmake/**'
+      - '.github/workflows/switch-m1.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  memory:
+    runs-on: ubuntu-latest
+    container: devkitpro/devkita64:latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: false
+          persist-credentials: false
+      - name: Fetch pinned BSD SDK reference
+        shell: bash
+        run: |
+          set -euxo pipefail
+          git init out/memory-reference
+          git -C out/memory-reference fetch --depth=1 https://github.com/nx-mod/rexglue-sdk-nx.git 678f3ff20ef4229b2653410da7e8328973b2f081
+          git -C out/memory-reference checkout --detach FETCH_HEAD
+      - name: Build isolated SDK guest memory test
+        shell: bash
+        run: |
+          set -euxo pipefail
+          cmake -S switch/memory -B out/m1-memory -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE=/opt/devkitpro/cmake/Switch.cmake \
+            -DCMAKE_BUILD_TYPE=Release -DREX_MEMORY_SOURCE="$PWD/out/memory-reference"
+          cmake --build out/m1-memory --verbose
+          cp out/memory-reference/LICENSE out/m1-memory/REXGLUE-LICENSE.txt
+          cd out/m1-memory
+          sha256sum pdz_nx_memory.nro > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pdz-nx-m1-memory
+          path: |
+            out/m1-memory/pdz_nx_memory.nro
+            out/m1-memory/REXGLUE-LICENSE.txt
+            out/m1-memory/SHA256SUMS
+          if-no-files-found: error
+  clang:
+    runs-on: ubuntu-latest
+    container: devkitpro/devkita64:latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: false
+          persist-credentials: false
+      - name: Install host Clang
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends clang-19
+          clang++-19 --version
+      - name: Build M0 probe with Clang frontend
+        shell: bash
+        run: |
+          set -euxo pipefail
+          cmake -S switch/probe -B out/m1-clang -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE="$PWD/switch/cmake/clang.cmake" \
+            -DCMAKE_BUILD_TYPE=Release
+          cmake --build out/m1-clang --verbose
+          cp out/m1-clang/pdz_nx_probe.nro out/m1-clang/pdz_nx_clang.nro
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pdz-nx-m1-clang
+          path: out/m1-clang/pdz_nx_clang.nro
+          if-no-files-found: error

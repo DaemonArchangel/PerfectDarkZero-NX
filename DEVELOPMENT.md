@@ -43,7 +43,7 @@ The test exercises C++23 TLS/thread/atomic, NEON/endian, process memory info, SD
 ### Gates and next work
 
 - [x] Fork and baseline inspection.
-- [ ] CI build and hardware M0 log.
+- [x] CI build and hardware M0 log.
 - [ ] M1: SDK header/API inventory, host codegen / target runtime split, static plugin registration, asset-free SDK runtime test.
 - [ ] M2: guest memory sparse mapping/reprotection/exception state, audio/input/VI, GPU capability and triangle tests.
 - [ ] M3: local XEX codegen and first game boot; log missing imports; test title menu.
@@ -51,3 +51,21 @@ The test exercises C++23 TLS/thread/atomic, NEON/endian, process memory info, SD
 - [ ] M5: stock-clock profiling, 30 FPS target and memory budgets.
 
 Build status: unverified at authoring. No game build or hardware test has yet been performed.
+
+## M0 hardware result / M1a groundwork
+
+M0 CI run 46342640352 succeeded; user reports visible console output. Original hardware log: GCC 15.2.0, applet type 0, SD OPEN, total 0xcd500000 (3285 MiB), used 0xcd123000 (3281.14 MiB), ASLR size 0xff8000000 (63.875 GiB), 4.5 GiB virtual arena at 0x4cfd1b000; TLS/jthread/atomic and NEON/endian pass; all five aliases coherent; all five unmaps succeed. M0_RESULT PASS. SharedMem read-only reprotection rejected with 0xd401, state 6 and perm 3. The memory-used counter may include the hbloader heap reservation; it is not evidence of actual allocations. Clocks/mode/firmware not independently logged.
+
+Important new compatibility finding: the pinned nx-mod candidate's RexGmProtect explicitly converts REX_GM_READ to REX_GM_WRITE, relying on deko3d hashing instead of the PC Vulkan write-watch model. It is **not** an acceptable drop-in for PDZ GPU coherence. Its basic sparse mapping and shadow backing are still worth testing. The Project8/NFSMW exception-based path remains a reference for preserving logical write watching. Do not treat passing mapping tests as proof of write-watch correctness.
+
+M1a CI (Switch M1 runtime groundwork) builds the unmodified pinned BSD SDK guest_memory_switch.cpp in isolation, using an original diagnostic. No full SDK, GPU, exception handler or game code. Tests 4 KiB and 2 MiB backing, explicit lazy mapping, five mirrors, accounting, shadow coherence, logical no-access guard, restore and decommit. The read-only policy is reported independently. No intentional fault. Source and license fetched at exact commit; SDK license included in artifact. The original PDZ SDK remains untouched.
+
+In parallel, M1a builds the original M0 diagnostic with Clang 19 frontend and devkitA64 GCC linker, following the documented Project8 toolchain pattern (https://github.com/R-drg/project8-sw/tree/3393f2615deb7e8ac11ce51d2cd0e9defded5669/tools/cross). This tests emulated TLS and actual Horizon execution, not full generated game code. CI image remains floating latest until pinned after tests.
+
+Hardware procedure after CI passes:
+1. Copy pdz_nx_memory.nro and pdz_nx_clang.nro to separate directories under sdmc:/switch. Launch via title takeover at stock clocks.
+2. Run memory probe first, then return sdmc:/switch/pdz-nx-memory.log.
+3. Run Clang probe, then return sdmc:/switch/pdz-nx-probe.log (overwrites M0 filename; save old log first).
+4. Press + to exit each; report any crash or hang. M1A_MAPPING_RESULT is a mapping gate, not a complete runtime pass.
+
+Next: select and adapt memory/exception layer with genuine write watches, integrate static runtime and plugin registry into pinned PC SDK, then test NVK feature gates and game boot. M1a build and hardware results pending at this commit.
